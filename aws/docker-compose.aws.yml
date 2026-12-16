@@ -1,0 +1,40 @@
+# Week-1 AWS lab compose: runs ON the EC2 instance (public subnet).
+# Postgres = RDS (private subnet). Redis = local container for Week 1
+# (Week 2+ question: move to ElastiCache — cost vs learning tradeoff).
+# Splunk is intentionally EXCLUDED: ~2GB RAM, won't fit a t3.small lab box.
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: fulfillment-redis
+    # No host port: only the app container (same network) can reach it.
+    networks: [fulfillment-network]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  fulfillment-service:
+    # Week 1: filled in from ECR by the runbook (step 6).
+    image: ${ECR_IMAGE:?ECR_IMAGE must be set in .env.aws}
+    container_name: fulfillment-app
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      # RDS endpoint injected via .env.aws (never hardcode — 12-factor)
+      DB_URL: ${DB_URL:?DB_URL must be set in .env.aws}
+      DB_DRIVER: "org.postgresql.Driver"
+      DB_USER: ${DB_USER:?DB_USER must be set in .env.aws}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set in .env.aws}
+      DB_DIALECT: "org.hibernate.dialect.PostgreSQLDialect"
+      REDIS_HOST: "redis"
+      REDIS_PORT: "6379"
+    networks: [fulfillment-network]
+    depends_on:
+      redis:
+        condition: service_healthy
+
+networks:
+  fulfillment-network:
+    driver: bridge
