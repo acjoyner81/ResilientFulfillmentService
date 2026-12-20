@@ -85,10 +85,43 @@ services:
       redis:
         condition: service_healthy
 
+  # 5. Prometheus — scrapes fulfillment-service /actuator/prometheus every 15s
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: fulfillment-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    networks:
+      - fulfillment-network
+
+  # 6. Grafana — dashboards over Prometheus (provisioned datasource + dashboard)
+  grafana:
+    image: grafana/grafana:latest
+    container_name: fulfillment-grafana
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
+    networks:
+      - fulfillment-network
+
 volumes:
   postgres_data:
   splunk_data:
   app_logs:
+  prometheus_data:
+  grafana_data:
 
 networks:
   fulfillment-network:
