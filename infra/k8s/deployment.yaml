@@ -1,0 +1,51 @@
+# Stateless app tier: Deployment (rolling updates, HPA-managed replicas).
+# Scale caveat: replicas multiply DB pool usage — 5 replicas x Hikari max 10
+# = 50 connections. Keep (replicas x pool-max) << Postgres max_connections.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: resilient-fulfillment-service
+  namespace: acjoyner-dev
+  labels: {app: resilient-fulfillment-service, tier: backend}
+spec:
+  replicas: 2                      # baseline; HPA scales 2..5 under load
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}   # never drop all old pods first
+  selector: {matchLabels: {app: resilient-fulfillment-service}}
+  template:
+    metadata:
+      labels: {app: resilient-fulfillment-service}
+      annotations:
+        prometheus.io/scrape: "true"          # scraped by monitoring stack sidecar-style
+        prometheus.io/path: "/actuator/prometheus"
+        prometheus.io/port: "8080"
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: resilient-fulfillment-service
+          image: ghcr.io/acjoyner81/resilient-fulfillment:latest  # pin a digest/SHA tag in prod, not latest
+          imagePullPolicy: IfNotPresent
+          ports: [{containerPort: 8080, name: http}]
+          envFrom:
+            - configMapRef: {name: fulfillment-config}      # DB_URL, REDIS_HOST, ...
+            - secretRef: {name: fulfillment-secrets}        # DB_PASSWORD, tokens
+          resources:
+            requests: {cpu: "250m", memory: "512Mi"}        # HPA % is relative to requests
+            limits: {cpu: "500m", memory: "1024Mi"}          # JVM -Xmx512m fits in 1Gi incl. metaspace
+          securityContext:
+            allowPrivilegeEscalation: false
+            caps: {drop: ["ALL"]}
+          # Liveness: app's own lightweight endpoint (no DB/Redis dependency,
+          # so a Redis blip doesn't restart-loop the pod).
+          livenessProbe:
+            httpGet: {path: /api/v1/orders/health, port: 8080}
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          # Readiness: full actuator health (DB+Redis) — pod leaves rotation if deps down.
+          readinessProbe:
+            httpGet: {path: /actuator/health, port: 8080}
+            initialDelaySeconds: 20
+            periodSeconds: 5

@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: fulfillment-config
+  namespace: acjoyner-dev
+  labels: {app: resilient-fulfillment-service}
+data:
+  # Non-sensitive config only. Secrets (passwords/tokens) go in Secret, never here.
+  DB_URL: "jdbc:postgresql://fulfillment-postgres:5432/fulfillmentdb"
+  DB_DRIVER: "org.postgresql.Driver"
+  DB_USER: "fulfillment_admin"
+  DB_DIALECT: "org.hibernate.dialect.PostgreSQLDialect"
+  REDIS_HOST: "fulfillment-redis"
+  REDIS_PORT: "6379"

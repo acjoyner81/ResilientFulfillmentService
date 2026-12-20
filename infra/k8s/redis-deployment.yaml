@@ -1,0 +1,25 @@
+# Redis: single replica by design. Redis is STATEFUL (data + persistence);
+# scaling it out needs Sentinel/Cluster + replication, never plain replicas.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fulfillment-redis
+  namespace: acjoyner-dev
+  labels: {app: fulfillment-redis}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: fulfillment-redis}}
+  template:
+    metadata: {labels: {app: fulfillment-redis}}
+    spec:
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          ports: [{containerPort: 6379}]
+          resources:
+            requests: {cpu: "100m", memory: "128Mi"}
+            limits: {cpu: "500m", memory: "512Mi"}
+          readinessProbe:
+            exec: {command: ["redis-cli", "ping"]}
+            initialDelaySeconds: 5
+            periodSeconds: 5

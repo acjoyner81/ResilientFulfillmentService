@@ -1,0 +1,31 @@
+# Stateless tier scales on CPU/memory vs requests. Needs metrics-server (CPU/mem)
+# or Prometheus Adapter (custom: http rate / p95) in the cluster.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: resilient-fulfillment-service
+  namespace: acjoyner-dev
+  labels: {app: resilient-fulfillment-service}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: resilient-fulfillment-service
+  minReplicas: 2
+  maxReplicas: 5
+  metrics:
+    - type: Resource
+      resource: {name: cpu, target: {type: Utilization, averageUtilization: 70}}
+    - type: Resource
+      resource: {name: memory, target: {type: Utilization, averageUtilization: 80}}
+  behavior:
+    scaleDown: {stabilizationWindowSeconds: 300}  # avoid flapping on dips
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: resilient-fulfillment-service
+  namespace: acjoyner-dev
+spec:
+  minAvailable: 1            # voluntary disruptions (node drain) keep >=1 pod serving
+  selector: {matchLabels: {app: resilient-fulfillment-service}}
