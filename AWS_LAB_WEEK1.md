@@ -123,3 +123,89 @@ why SG-to-SG (not IPs), SSM vs SSH, ECR pull path, 12-factor env config. Anythin
 VPC/subnets/routes/IGW → `aws_vpc/aws_subnet/aws_route_table/aws_internet_gateway` ·
 app-sg/rds-sg → `aws_security_group` · RDS → `aws_db_instance`+`aws_db_subnet_group` · EC2 → `aws_instance`+user_data ·
 IAM → `aws_iam_role/role_policy_attachment` · ECR → `aws_ecr_repository`. Same stack, zero console clicks.
+
+---
+
+## Appendix B — CLI equivalents (everything we ran, reproducible)
+Created with the mentor session 2026-12-21. Region is **us-east-1 (N. Virginia)** throughout — check the console region dropdown before every console step, CLI `--region` everywhere here.
+
+**Lab state (verified 2026-12-21):**
+- VPC `nexabank-lab-vpc` = `vpc-0da90946f5ab8c1f0` (10.0.0.0/16) · public subnets 10.0.1.0/24 (1a), 10.0.2.0/24 (1b) · private 10.0.11.0/24 (1a), 10.0.12.0/24 (1b)
+- SGs: `app-sg` = `sg-00b15894ec0467527` (8080+22 from owner IP/32 only) · `rds-sg` = `sg-0c58e7844dff2efe7` (5432 from app-sg only)
+- DB subnet group: `lab-private` (the 2 private subnets) · RDS: `fulfillment`, `db.t3.micro`, PostgreSQL 18.3, DB `fulfillmentdb`, user **`fulfillmentadm`** (16-char limit!), endpoint `fulfillment.cyz20qmyy8lb.us-east-1.rds.amazonaws.com:5432`, PubliclyAccessible=false
+
+```bash
+# ── 0. Login + identity (browser SSO; NEVER paste keys in chat/git) ──
+aws login
+aws sts get-caller-identity            # expect arn:aws:iam::<acct>:user/anthony
+aws configure get region               # expect us-east-1
+
+# ── 1. VPC + subnets + IGW + routes (all FREE) ──
+aws ec2 create-vpc --cidr-block 10.0.0.0/16 --region us-east-1 \
+  --tag-specifications 'ResourceType=vpc,Tags=[{Key=Name,Value=nexabank-lab-vpc},{Key=bootcamp,Value=week1}]'
+aws ec2 modify-vpc-attribute --vpc-id vpc-0da90946f5ab8c1f0 --enable-dns-hostnames
+aws ec2 create-subnet --vpc-id vpc-0da90946f5ab8c1f0 --cidr-block 10.0.1.0/24  --availability-zone us-east-1a   # lab-public-1a
+aws ec2 create-subnet --vpc-id vpc-0da90946f5ab8c1f0 --cidr-block 10.0.2.0/24  --availability-zone us-east-1b   # lab-public-1b
+aws ec2 create-subnet --vpc-id vpc-0da90946f5ab8c1f0 --cidr-block 10.0.11.0/24 --availability-zone us-east-1a   # lab-private-1a
+aws ec2 create-subnet --vpc-id vpc-0da90946f5ab8c1f0 --cidr-block 10.0.12.0/24 --availability-zone us-east-1b   # lab-private-1b
+IGW=$(aws ec2 create-internet-gateway --query InternetGateway.InternetGatewayId --output text)
+aws ec2 attach-internet-gateway --vpc-id vpc-0da90946f5ab8c1f0 --internet-gateway-id $IGW
+# public route table: 0.0.0.0/0 -> IGW, associate public subnets · private route table: local only, associate private subnets
+aws ec2 create-route-table --vpc-id vpc-0da90946f5ab8c1f0
+aws ec2 create-route --route-table-id <public-rt-id> --destination-cidr-block 0.0.0.0/0 --gateway-id $IGW
+
+# ── 2. Security groups (SG-to-SG referencing = least privilege) ──
+MYIP=$(curl -s https://checkip.amazonaws.com)
+aws ec2 create-security-group --group-name app-sg --description "Week1 lab app" --vpc-id vpc-0da90946f5ab8c1f0
+aws ec2 authorize-security-group-ingress --group-id sg-00b15894ec0467527 --protocol tcp --port 8080 --cidr $MYIP/32
+aws ec2 authorize-security-group-ingress --group-id sg-00b15894ec0467527 --protocol tcp --port 22   --cidr $MYIP/32
+aws ec2 create-security-group --group-name rds-sg --description "Week1 lab RDS" --vpc-id vpc-0da90946f5ab8c1f0
+aws ec2 authorize-security-group-ingress --group-id sg-0c58e7844dff2efe7 --protocol tcp --port 5432 --source-group sg-00b15894ec0467527
+
+# ── 3. DB subnet group ──
+aws rds create-db-subnet-group --db-subnet-group-name lab-private --db-subnet-group-description "Week 1 lab private subnets" \
+  --vpc-id vpc-0da90946f5ab8c1f0 --subnet-ids subnet-0e523355cd0cb665d subnet-012c0e3fa14c7f447
+
+# ── 4. RDS instance (password prompted, never echoed/committed) ──
+read -s DB_MASTER_PASSWORD   # type password at prompt
+aws rds create-db-instance --db-instance-identifier fulfillment \
+  --db-instance-class db.t3.micro --engine postgres --engine-version 18.3 \
+  --master-username fulfillmentadm --master-user-password "$DB_MASTER_PASSWORD" \
+  --allocated-storage 20 --storage-type gp2 --db-name fulfillmentdb \
+  --vpc-security-group-ids sg-0c58e7844dff2efe7 --db-subnet-group-name lab-private \
+  --publicly-accessible false --backup-retention-period 1 --port 5432 \
+  --tags Key=bootcamp,Value=week1
+unset DB_MASTER_PASSWORD
+# NOTE: console Sandbox template chose db.t3.micro/gp2 (both Free-Tier eligible). If you
+# recreate manually, db.t4g.micro also works. PG 18 chosen over 15: PG15 standard support
+# ended Nov 2025 (paid Extended Support); keep "Enable RDS Extended Support" UNCHECKED.
+# Credential mode: Self managed. "Managed in Secrets Manager" adds Secrets Manager charges.
+
+# ── 5. Poll + verify ──
+aws rds describe-db-instances --db-instance-identifier fulfillment --query 'DBInstances[0].DBInstanceStatus' --output text
+aws rds describe-db-instances --db-instance-identifier fulfillment \
+  --query 'DBInstances[0].{Endpoint:Endpoint.Address,Port:Endpoint.Port,DBName:DBName,User:MasterUsername,Public:PubliclyAccessible}' --output json
+aws rds describe-db-subnet-groups --db-subnet-group-name lab-private
+aws ec2 describe-security-groups --group-ids sg-0c58e7844dff2efe7
+
+# ── 6. Cost checks ──
+# Console: Billing -> Free Tier dashboard (authoritative). CLI (needs Cost Explorer enabled):
+aws ce get-cost-and-usage --time-period Start=$(date -v-1m +%Y-%m-01),End=$(date +%Y-%m-%d) \
+  --granularity MONTHLY --metrics BlendedCost UnblendedCost --group-by Type=DIMENSION,Key=SERVICE
+
+# ── 7. Nightly pause (RDS stop auto-restarts after 7 days max!) ──
+aws rds stop-db-instance --db-instance-identifier fulfillment
+aws rds start-db-instance --db-instance-identifier fulfillment   # resume next session
+
+# ── 8. Teardown (order matters; EC2 first when it exists) ──
+aws ec2 terminate-instances --instance-ids <ec2-id>                # when EC2 exists
+aws rds delete-db-instance --db-instance-identifier fulfillment --skip-final-snapshot --delete-automated-backups
+aws rds wait db-instance-deleted --db-instance-identifier fulfillment
+aws rds delete-db-subnet-group --db-subnet-group-name lab-private
+aws ec2 revoke-security-group-ingress --group-id sg-0c58e7844dff2efe7 --protocol tcp --port 5432 --source-group sg-00b15894ec0467527
+aws ec2 delete-security-group --group-id sg-0c58e7844dff2efe7
+aws ec2 delete-security-group --group-id sg-00b15894ec0467527
+# then: disassociate+delete IGW, delete route tables, subnets, finally the VPC
+aws ec2 delete-vpc --vpc-id vpc-0da90946f5ab8c1f0   # only works once everything inside is gone
+```
+Lesson from today: console region ≠ CLI region, master username ≤16 chars, and “Managed in Secrets Manager” / Extended Support / NAT / ALB are the silent paid traps — the expensive defaults are opt-ins you must actively uncheck.
