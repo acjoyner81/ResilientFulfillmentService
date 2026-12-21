@@ -209,3 +209,51 @@ aws ec2 delete-security-group --group-id sg-00b15894ec0467527
 aws ec2 delete-vpc --vpc-id vpc-0da90946f5ab8c1f0   # only works once everything inside is gone
 ```
 Lesson from today: console region ≠ CLI region, master username ≤16 chars, and “Managed in Secrets Manager” / Extended Support / NAT / ALB are the silent paid traps — the expensive defaults are opt-ins you must actively uncheck.
+
+## Appendix C — EC2 + ECR + SSM commands (2026-12-21, verified live)
+Lab state: EC2 `i-0c151437909ac45e2` t4g.micro (arm64) in `lab-public-1a`, IAM profile `nexabank-lab-ec2`, ECR repo `resilient-fulfillment:week1` (digest `sha256:94cdf50642d0…`), app+redis via `/opt/fulfillment-lab/docker-compose.aws.yml` on the instance.
+
+```bash
+# ── Prep (Mac) ──
+aws ecr create-repository --repository-name resilient-fulfillment --image-tag-mutability MUTABLE --image-scanning-configuration scanOnPush=true
+aws iam create-role --role-name nexabank-lab-ec2 --assume-role-policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"ec2.amazonaws.com"},"Action":"sts:AssumeRole"}]}'
+aws iam attach-role-policy --role-name nexabank-lab-ec2 --policy-arn arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+aws iam attach-role-policy --role-name nexabank-lab-ec2 --policy-arn arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly
+aws iam create-instance-profile --instance-profile-name nexabank-lab-ec2
+aws iam add-role-to-instance-profile --instance-profile-name nexabank-lab-ec2 --role-name nexabank-lab-ec2
+
+# ── Push image (Mac Docker -> ECR; arm64 image matches t4g Graviton) ──
+aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin 099576493002.dkr.ecr.us-east-1.amazonaws.com
+docker tag resilient-fulfillment:week1 099576493002.dkr.ecr.us-east-1.amazonaws.com/resilient-fulfillment:week1
+docker push 099576493002.dkr.ecr.us-east-1.amazonaws.com/resilient-fulfillment:week1
+
+# ── Instance lifecycle ──
+aws ec2 start-instances --instance-ids i-0c151437909ac45e2
+aws ec2 wait instance-running --instance-ids i-0c151437909ac45e2
+aws ec2 describe-instance-status --instance-ids i-0c151437909ac45e2   # wait Instance+System = ok
+aws ec2 stop-instances --instance-ids i-0c151437909ac45e2            # lunch/nightly pause ($0 compute; new public IP on restart)
+aws ec2 wait instance-stopped --instance-ids i-0c151437909ac45e2
+
+# ── SSM remote execution (no SSH keys; auth via instance profile) ──
+aws ssm describe-instance-information --filters "Key=InstanceIds,Values=i-0c151437909ac45e2"   # PingStatus Online
+aws ssm send-command --instance-ids i-0c151437909ac45e2 --document-name AWS-RunShellScript --parameters file://ssm-params.json
+aws ssm get-command-invocation --command-id <id> --instance-id i-0c151437909ac45e2
+# On console: EC2 -> Connect -> Session Manager tab (browser terminal, ssm-user; sudo -i for root)
+
+# ── Docker Compose on AL2023 (gotcha: dnf has no docker-compose-plugin) ──
+curl -SL https://github.com/docker/compose/releases/download/v2.29.7/docker-compose-linux-aarch64 -o /usr/local/bin/docker-compose
+chmod +x /usr/local/bin/docker-compose
+mkdir -p /root/.docker/cli-plugins && ln -sf /usr/local/bin/docker-compose /root/.docker/cli-plugins/docker-compose
+docker compose version
+
+# ── Deploy ──
+cd /opt/fulfillment-lab
+aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin 099576493002.dkr.ecr.us-east-1.amazonaws.com
+docker compose --env-file .env.aws -f docker-compose.aws.yml pull
+docker compose --env-file .env.aws -f docker-compose.aws.yml up -d
+curl -s http://localhost:8080/actuator/health        # expect db: PostgreSQL UP (RDS), redis UP
+```
+
+**Two hard-won lessons (2026-12-21):**
+1. **Compose env interpolation mangles special-char passwords.** Symptom: `FATAL: password authentication failed` while `psql` with the exact file value succeeded; file vs container `sha256` differed at equal length. Fix: single-quote the value in `.env.aws` (`DB_PASSWORD='…'`) and enter it with `getpass` (never `sed`, which expands `&`/`/`). Verify by comparing hashes, never printing the secret.
+2. **AL2023 `dnf install docker` does not include the Compose plugin** and `docker-compose-plugin` is not in the default repos — install the standalone aarch64 binary + cli-plugins symlink above. User-data runs only on first boot; a stopped/started instance keeps `/opt/fulfillment-lab` and pulled images.
