@@ -88,6 +88,8 @@ services:
   # 5. Prometheus — scrapes fulfillment-service /actuator/prometheus every 15s
   prometheus:
     image: prom/prometheus:latest
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
     container_name: fulfillment-prometheus
     ports:
       - "9090:9090"
