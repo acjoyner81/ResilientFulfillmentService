@@ -104,6 +104,14 @@ The dashboard includes:
 
 ---
 
+## 🧯 Troubleshooting
+
+A troubleshooting runbook for the **NexaBank local docker-compose stack** (Postgres, Zookeeper, Kafka,
+ActiveMQ, Eureka, Config Server, API Gateway, account/transaction/notification/loan services) lives at
+[`troubleshooting-runbook.md`](troubleshooting-runbook.md). It has a triage table plus per-issue
+walk-throughs (container crash-loops, Eureka, config-server, gateway 503, Kafka/ActiveMQ, saga
+compensation, Feign fallback, health endpoints, JVM jcmd/jstack-style diagnostics, Postgres, Prometheus).
+
 ## 🚀 Deployment Options
 
 ### Option 1: Docker Compose (Recommended Local Setup)

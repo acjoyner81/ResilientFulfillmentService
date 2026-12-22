@@ -1,4 +1,6 @@
 # 🏛️ Enterprise System Architecture & L2/L3 Operational Processes
+
+> For troubleshooting the NexaBank local docker-compose stack (NexaBank), see [`troubleshooting-runbook.md`](troubleshooting-runbook.md).
 ## ResilientFulfillmentService — NexaBank Global Financial Platform Model
 
 This comprehensive document breaks down all system architectures, request processing lifecycles, incident triage workflows, observability pipelines, and autonomous multi-agent AI operations within the **ResilientFulfillmentService** platform.
@@ -118,7 +120,7 @@ flowchart LR
     C --> D{"Diagnostic Routing"}
 
     D -->|High CPU / Memory Leak| E["Execute scripts/rhel-thread-dump.sh\n(top -H & jcmd Thread.print)"]
-    D -->|DB Latency / Pool Exhaustion| F["Query Oracle v$session & v$lock\nCheck HikariCP active count"]
+    D -->|DB Latency / Pool Exhaustion| F["Query PostgreSQL pg_stat_activity & pg_locks\nCheck HikariCP active count"]
     D -->|API Error / 5xx Spike| G["Query Splunk by MDC traceId\nindex=main status='ERROR'"]
 
     E --> H["Analyze Heap Dump in MAT &\nTune JVM Flags (-Xmx / G1GC)"]
@@ -136,7 +138,7 @@ flowchart LR
 | :--- | :--- | :--- |
 | **High CPU / JVM Deadlock** | `scripts/rhel-thread-dump.sh`<br>`top -H -p <pid>`<br>`jcmd <pid> Thread.print` | 1. Convert LWP Thread ID to Hexadecimal (`printf "%x\n" <tid>`).<br>2. Search thread dump for `nid=0x<hex>` to identify blocked Java code.<br>3. Patch infinite loop or lock synchronization. |
 | **OutOfMemoryError (`heap space`)** | `jcmd <pid> GC.heap_dump`<br>Eclipse MAT | 1. Open `.hprof` in Eclipse MAT.<br>2. Run **Leak Suspects Report** and inspect **Dominator Tree**.<br>3. Identify static collections retaining unclosed references.<br>4. Tune JVM options (`-Xmx2g -Xmx4g -XX:+UseG1GC`). |
-| **Database Connection Exhaustion** | Oracle `v$session`, `v$lock`<br>`/actuator/prometheus` | 1. Monitor `hikaricp_connections_active` vs `hikaricp_connections_max`.<br>2. Inspect `v$session` for `STATUS='INACTIVE'` (unclosed JDBC leaks) vs `enqueue` wait events (locking).<br>3. Terminate blocking SID: `ALTER SYSTEM KILL SESSION 'sid,serial#' IMMEDIATE;`. |
+| **Database Connection Exhaustion** | PostgreSQL `pg_stat_activity`, `pg_locks`<br>`/actuator/prometheus` | 1. Monitor `hikaricp_connections_active` vs `hikaricp_connections_max`.<br>2. Inspect `pg_stat_activity` for `state='idle in transaction'` (unclosed JDBC leaks) vs lock waits (`pg_locks`).<br>3. Terminate blocking backend: `SELECT pg_terminate_backend(pid);`. |
 | **Disk Full Outage (`/var/log`)** | `df -h /var/log`<br>`lsof +L1 /var/log` | 1. If files were removed via `rm`, locate unreleased file handles using `lsof +L1`.<br>2. Truncate file descriptor to 0 bytes: `> /proc/<PID>/fd/<FD_NUM>`.<br>3. Configure `logrotate` with `copytruncate`. |
 
 ---

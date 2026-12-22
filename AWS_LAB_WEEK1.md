@@ -1,5 +1,5 @@
 # Week 1 AWS Lab — Deploy ResilientFulfillmentService (Console-First)
-Study plan: `~/Documents/Projects/study-plan-amigoscode-winning-engineer.md` §6 Week 1 (Dec 16–22)
+Study plan: `/Users/anthonyjoyner/Documents/Projects/learning-path/study-plan-amigoscode-winning-engineer.md` §6 Week 1 (Dec 16–22)
 Video anchor: Amigoscode 11:17 AWS & Cloud → 14:11 (your link) → 14:51 DevOps
 
 **Goal:** one running instance at `http://<EC2-public-IP>:8080/` (your dashboard), RDS in a private
