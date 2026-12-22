@@ -257,3 +257,25 @@ curl -s http://localhost:8080/actuator/health        # expect db: PostgreSQL UP 
 **Two hard-won lessons (2026-12-21):**
 1. **Compose env interpolation mangles special-char passwords.** Symptom: `FATAL: password authentication failed` while `psql` with the exact file value succeeded; file vs container `sha256` differed at equal length. Fix: single-quote the value in `.env.aws` (`DB_PASSWORD='…'`) and enter it with `getpass` (never `sed`, which expands `&`/`/`). Verify by comparing hashes, never printing the secret.
 2. **AL2023 `dnf install docker` does not include the Compose plugin** and `docker-compose-plugin` is not in the default repos — install the standalone aarch64 binary + cli-plugins symlink above. User-data runs only on first boot; a stopped/started instance keeps `/opt/fulfillment-lab` and pulled images.
+
+## Appendix D — Session checkpoint 2026-12-21 (STOPPED, $0)
+Live-verified this session, then stopped cleanly:
+- App dashboard, Prometheus (`/api/v1/targets` = up, `resilience4j_circuitbreaker_state` flowing) and Grafana (dashboard provisioned) reachable at the EC2 public IP (ports 8080/9090/3000, `app-sg` = owner IP only). Test orders persisted to RDS (`ORD-4F75CDD7`, `ORD-3705B3D3`).
+- EC2 `i-0c151437909ac45e2` (t4g.micro, `lab-public-1a`, profile `nexabank-lab-ec2`): **stopped** (EBS retained; new public IP on start).
+- RDS `fulfillment` (db.t3.micro, PG 18.3, `fulfillmentdb`, user `fulfillmentadm`): **stopped**. ⚠️ RDS stop auto-restarts after 7 days — start it intentionally or delete before then if the lab is done.
+- Password lesson: Compose interpolates env_file values — a `$`/`&` password gets mangled (same length, different hash). Single-quote `DB_PASSWORD='…'` in `.env.aws` + enter via Python `getpass` (never `sed`). A temporary lab password was rotated in this session — **rotate to AWS Secrets Manager before any non-lab use; never commit passwords**.
+- Prometheus gotcha: pin `--config.file=/etc/prometheus/prometheus.yml` (latest image defaults to a relative path under its workdir and crash-loops otherwise).
+
+**Resume next session (in order):**
+```bash
+aws login   # CLI sessions expire — re-auth first
+aws rds start-db-instance --db-instance-identifier fulfillment
+aws ec2 start-instances --instance-ids i-0c151437909ac45e2
+aws rds wait db-instance-available --db-instance-identifier fulfillment
+aws ec2 wait instance-running --instance-ids i-0c151437909ac45e2
+aws ec2 describe-instances --instance-ids i-0c151437909ac45e2 --query 'Reservations[0].Instances[0].PublicIpAddress' --output text
+# containers have restart:unless-stopped — give the app ~60s, then:
+curl -s http://<new-ec2-ip>:8080/actuator/health     # expect UP (PostgreSQL + redis)
+# Grafana: http://<new-ec2-ip>:3000  (admin/admin — change it) · Prometheus: http://<new-ec2-ip>:9090
+```
+If containers don't come back on their own: SSM → `cd /opt/fulfillment-lab && docker compose --env-file .env.aws -f docker-compose.aws.yml up -d` (the on-instance compose copy predates the redis `restart:` fix — re-copy `aws/docker-compose.aws.yml` from git first).
