@@ -265,6 +265,7 @@ Live-verified this session, then stopped cleanly:
 - RDS `fulfillment` (db.t3.micro, PG 18.3, `fulfillmentdb`, user `fulfillmentadm`): **stopped**. ⚠️ RDS stop auto-restarts after 7 days — start it intentionally or delete before then if the lab is done.
 - Password lesson: Compose interpolates env_file values — a `$`/`&` password gets mangled (same length, different hash). Single-quote `DB_PASSWORD='…'` in `.env.aws` + enter via Python `getpass` (never `sed`). A temporary lab password was rotated in this session — **rotate to AWS Secrets Manager before any non-lab use; never commit passwords**.
 - Prometheus gotcha: pin `--config.file=/etc/prometheus/prometheus.yml` (latest image defaults to a relative path under its workdir and crash-loops otherwise).
+- Prometheus crash-loop root cause: latest `prom/prometheus` image defaults to looking for its config file at a relative path under its workdir; we mount it at `/etc/prometheus/prometheus.yml`. Fixed by pinning `--config.file=/etc/prometheus/prometheus.yml` in both compose files (committed). Prometheus scrape config (`job: resilient-fulfillment`, target `fulfillment-service:8080`, `/actuator/prometheus`) now yields `resilience4j_circuitbreaker_state` etc. Grafana (port 3000, admin/admin) has the provisioned `Resilient Fulfillment — Spring Boot / Resilience4j` dashboard; Prometheus UI on port 9090.
 
 **Resume next session (in order):**
 ```bash
@@ -278,4 +279,4 @@ aws ec2 describe-instances --instance-ids i-0c151437909ac45e2 --query 'Reservati
 curl -s http://<new-ec2-ip>:8080/actuator/health     # expect UP (PostgreSQL + redis)
 # Grafana: http://<new-ec2-ip>:3000  (admin/admin — change it) · Prometheus: http://<new-ec2-ip>:9090
 ```
-If containers don't come back on their own: SSM → `cd /opt/fulfillment-lab && docker compose --env-file .env.aws -f docker-compose.aws.yml up -d` (the on-instance compose copy predates the redis `restart:` fix — re-copy `aws/docker-compose.aws.yml` from git first).
+If containers don't come back on their own: SSM → `cd /opt/fulfillment-lab && docker compose --env-file .env.aws -f docker-compose.aws.yml up -d` (the on-instance compose copy predates the redis `restart:` fix — re-copy `aws/docker-compose.aws.yml` from git first). The on-instance copy is current as of 2026-12-22 (includes redis `restart:unless-stopped` and the prometheus `--config.file` pin).
