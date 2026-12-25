@@ -1,0 +1,27 @@
+---
+- name: Install Docker
+  ansible.builtin.dnf:
+    name: docker
+    state: present
+
+- name: Enable and start Docker
+  ansible.builtin.service:
+    name: docker
+    state: started
+    enabled: true
+
+# AL2023's docker package has no Compose plugin (learned in the AWS lab);
+# install the standalone binary.
+- name: Ensure the CLI plugins directory exists
+  ansible.builtin.file:
+    path: "{{ docker_cli_plugins_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: Install the Docker Compose plugin
+  ansible.builtin.get_url:
+    url: >-
+      https://github.com/docker/compose/releases/download/v{{ docker_compose_version }}/docker-compose-linux-{{
+      'aarch64' if ansible_architecture == 'aarch64' else 'x86_64' }}
+    dest: "{{ docker_cli_plugins_dir }}/docker-compose"
+    mode: "0755"

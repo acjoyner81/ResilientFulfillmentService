@@ -1,0 +1,2 @@
+docker_compose_version: "2.29.7"
+docker_cli_plugins_dir: /root/.docker/cli-plugins

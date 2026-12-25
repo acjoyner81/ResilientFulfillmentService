@@ -1,0 +1,9 @@
+---
+# Configures the fulfillment EC2 host: Docker + the compose stack.
+# The AWS resources themselves are managed by Terraform (../terraform).
+- name: Configure the fulfillment host
+  hosts: fulfillment_ec2
+  become: true
+  roles:
+    - docker
+    - app

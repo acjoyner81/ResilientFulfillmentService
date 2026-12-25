@@ -1,0 +1,17 @@
+# SSM inventory: no SSH keys, no public port 22 needed.
+# Prerequisites:
+#   - amazon.aws collection installed (requirements.yml)
+#   - session-manager-plugin on this machine:
+#       brew install --cask session-manager-plugin
+#   - the EC2 instance has the SSM agent (AL2023 ships it) and the
+#     nexabank-lab-ec2 instance profile
+all:
+  children:
+    fulfillment_ec2:
+      hosts:
+        fulfillment-ec2:
+          ansible_host: i-0c151437909ac45e2          # instance id, not an IP
+          ansible_connection: aws_ssm
+          ansible_aws_ssm_instance_id: i-0c151437909ac45e2
+          ansible_aws_ssm_region: us-east-1
+          ansible_python_interpreter: /usr/bin/python3

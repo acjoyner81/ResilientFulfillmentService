@@ -1,0 +1,11 @@
+app_dir: /opt/fulfillment
+
+aws_region: us-east-1
+ecr_registry: "099576493002.dkr.ecr.us-east-1.amazonaws.com"
+ecr_repository: resilient-fulfillment
+image_tag: week1
+
+# Filled from RDS (never commit real values):
+db_url: ""
+db_user: fulfillmentadm
+db_password: ""

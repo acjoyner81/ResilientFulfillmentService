@@ -28,3 +28,11 @@ system_report_*.txt
 INTERVIEW_PREP_CHEATSHEET.md
 __pycache__/
 *.pyc
+
+### Terraform ###
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+terraform.tfvars
+*.tfplan
