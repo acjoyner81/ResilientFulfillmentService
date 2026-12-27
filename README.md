@@ -133,7 +133,7 @@ sudo systemctl start resilient-fulfillment
 ### Option 3: Red Hat OpenShift Container Platform
 ```bash
 # Login to OpenShift Cluster
-oc login --token=sha256~Rpv-wxlvGVGDJeGLNlebKNN2Tlo8CSE56wvfdK4wX9M --server=https://api.rm2.thpm.p1.openshiftapps.com:6443
+oc login --token="$OPENSHIFT_TOKEN" --server="https://<your-openshift-api-server>:6443"  # run: oc whoami -t
 
 # Deploy to acjoyner-dev namespace
 oc apply -f infra/openshift/resilient-fulfillment-deployment.yaml

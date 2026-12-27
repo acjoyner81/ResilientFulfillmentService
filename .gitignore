@@ -29,6 +29,13 @@ INTERVIEW_PREP_CHEATSHEET.md
 __pycache__/
 *.pyc
 
+### Secrets ###
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
 ### Terraform ###
 .terraform/
 *.tfstate
