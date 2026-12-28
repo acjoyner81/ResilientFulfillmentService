@@ -16,6 +16,10 @@ spec:
       labels:
         app: resilient-fulfillment-service
     spec:
+      # Demo variant only (H2 in-memory). Preferred path: ../k8s (Postgres+Redis).
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
       containers:
       - name: resilient-fulfillment-service
         image: default-route-openshift-image-registry.apps.rm2.thpm.p1.openshiftapps.com/acjoyner-dev/resilient-fulfillment-service:latest
@@ -27,7 +31,7 @@ spec:
         - name: DB_URL
           value: "jdbc:h2:mem:fulfillmentdb;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE"
         - name: REDIS_HOST
-          value: "localhost"
+          value: "fulfillment-redis"
         resources:
           limits:
             cpu: "500m"

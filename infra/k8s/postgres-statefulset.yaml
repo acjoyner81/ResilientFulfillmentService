@@ -24,11 +24,20 @@ spec:
   template:
     metadata: {labels: {app: fulfillment-postgres}}
     spec:
+      # Restricted-SCC friendly: random UID from the namespace range, no root.
+      # NOTE: the PVC root dir must be writable by that UID/group for initdb;
+      # if this fails on a given cluster, use a managed Postgres (RDS/operator).
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
       containers:
         - name: postgres
           image: postgres:15-alpine
           ports: [{containerPort: 5432}]
           env:
+            # Data in a SUBDIR of the PVC mount: initdb refuses the mount root
+            # (EBS PVCs contain lost+found) — "directory exists but is not empty".
+            - {name: PGDATA, value: "/var/lib/postgresql/data/pgdata"}
             - {name: POSTGRES_DB, value: fulfillmentdb}
             - {name: POSTGRES_USER, valueFrom: {configMapKeyRef: {name: fulfillment-config, key: DB_USER}}}
             - name: POSTGRES_PASSWORD
@@ -40,6 +49,9 @@ spec:
             exec: {command: ["pg_isready", "-U", "fulfillment_admin", "-d", "fulfillmentdb"]}
             initialDelaySeconds: 10
             periodSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            caps: {drop: ["ALL"]}
           volumeMounts:
             - {name: data, mountPath: /var/lib/postgresql/data}
   volumeClaimTemplates:

@@ -12,3 +12,6 @@ data:
   DB_DIALECT: "org.hibernate.dialect.PostgreSQLDialect"
   REDIS_HOST: "fulfillment-redis"
   REDIS_PORT: "6379"
+  # logback FILE appender target (image creates this dir group-0 writable for
+  # OpenShift's random-UID/restricted-SCC execution)
+  LOGGING_FILE_PATH: "/opt/fulfillment-service/logs"

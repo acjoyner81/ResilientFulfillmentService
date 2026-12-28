@@ -1,0 +1,14 @@
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: resilient-fulfillment-service
+  namespace: acjoyner-dev
+  labels: {app: resilient-fulfillment-service}
+spec:
+  to:
+    kind: Service
+    name: resilient-fulfillment-service
+  port:
+    targetPort: 8080
+  tls:
+    termination: edge

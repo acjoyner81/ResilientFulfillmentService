@@ -26,7 +26,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: resilient-fulfillment-service
-          image: ghcr.io/acjoyner81/resilient-fulfillment:latest  # pin a digest/SHA tag in prod, not latest
+          image: default-route-openshift-image-registry.apps.rm2.thpm.p1.openshiftapps.com/acjoyner-dev/resilient-fulfillment-service:latest  # internal registry (sandbox); pin a digest/SHA tag in prod, not latest
           imagePullPolicy: IfNotPresent
           ports: [{containerPort: 8080, name: http}]
           envFrom:
